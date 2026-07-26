@@ -1,0 +1,17 @@
+fastapi
+uvicorn[standard]
+pydantic
+python-multipart
+sqlalchemy
+alembic
+psycopg2-binary
+python-jose[cryptography]
+passlib[bcrypt]
+ortools
+streamlit>=1.35.0
+streamlit-aggrid
+pandas
+openpyxl
+fpdf2
+httpx
+pytest
