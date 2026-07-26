@@ -15,3 +15,6 @@ openpyxl
 fpdf2
 httpx
 pytest
+pytest-asyncio
+httpx
+google-generativeai

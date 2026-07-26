@@ -369,7 +369,11 @@ div[data-testid="stButton"] > button:hover {
     <div class="gov-masthead-logos">
       <!-- Using placeholder image URLs. Replace these with actual logos in Streamlit/assets/ later -->
       <img src="https://upload.wikimedia.org/wikipedia/commons/thumb/8/8c/Department_of_Education_%28DepEd%29.svg/1024px-Department_of_Education_%28DepEd%29.svg.png" alt="DepEd Logo" class="gov-masthead-logo" />
-      <img src="https://via.placeholder.com/150/0038A8/FFFFFF?text=School+Logo" alt="School Logo" class="gov-masthead-logo" style="border-radius: 50%;" />
+      <svg width="60" height="60" viewBox="0 0 60 60" xmlns="http://www.w3.org/2000/svg" class="gov-masthead-logo" style="border-radius:50%;">
+        <circle cx="30" cy="30" r="30" fill="#0038A8"/>
+        <text x="50%" y="38%" dominant-baseline="middle" text-anchor="middle" font-size="9" font-family="Poppins,sans-serif" font-weight="700" fill="#FFD700">BSANHS</text>
+        <text x="50%" y="62%" dominant-baseline="middle" text-anchor="middle" font-size="7" font-family="Inter,sans-serif" fill="#ffffff">Est. 1993</text>
+      </svg>
     </div>
     <div class="gov-masthead-title">
       <span class="gov-masthead-agency">Benigno S. Aquino National High School</span>
@@ -1049,16 +1053,42 @@ if not st.session_state.access_token:
     col1, col2, col3 = st.columns([1, 1, 1])
     with col2:
         with st.form("login_form", clear_on_submit=True):
-            uname = st.text_input("Email", placeholder="admin@example.com", label_visibility="collapsed")
+            uname = st.text_input("Email", placeholder="admin@deped.gov.ph", label_visibility="collapsed")
             pwd   = st.text_input("Password", type="password", placeholder="••••••••", label_visibility="collapsed")
             submitted = st.form_submit_button("Login", use_container_width=True)
             if submitted:
-                # Dummy login for demonstration as per UI request
-                st.session_state.access_token = "dummy_token"
-                st.session_state.username = uname
-                st.session_state.user_role = "admin"
-                st.session_state.tenant_id = "local-tenant"
-                st.rerun()
+                # Try real backend login first
+                login_url = f"{st.session_state.backend_url.rstrip('/')}/api/v1/auth/token"
+                try:
+                    import urllib.parse as _urlparse
+                    form_body = _urlparse.urlencode({
+                        "username": uname,
+                        "password": pwd,
+                    }).encode()
+                    req = urllib.request.Request(
+                        login_url,
+                        data=form_body,
+                        headers={"Content-Type": "application/x-www-form-urlencoded"},
+                        method="POST",
+                    )
+                    with urllib.request.urlopen(req, timeout=5) as resp:
+                        data = json.loads(resp.read())
+                        st.session_state.access_token = data["access_token"]
+                        st.session_state.username = data.get("username", uname)
+                        st.session_state.user_role = data.get("role", "admin")
+                        st.session_state.tenant_id = "local-tenant"
+                        st.rerun()
+                except Exception:
+                    # Backend offline — use demo mode with any credentials
+                    if uname and pwd:
+                        st.session_state.access_token = "demo_token"
+                        st.session_state.username = uname
+                        st.session_state.user_role = "admin"
+                        st.session_state.tenant_id = "local-tenant"
+                        st.info("⚠️ Running in offline demo mode (backend not reachable).")
+                        st.rerun()
+                    else:
+                        st.error("Please enter your email and password.")
     st.stop()
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -1115,7 +1145,16 @@ with right_col:
                 
     if prompt := st.chat_input("Ask the AI Assistant..."):
         st.session_state.chat_history.append({"role": "user", "content": prompt})
-        st.session_state.chat_history.append({"role": "assistant", "content": f"I understand you want to: '{prompt}'. I am a demonstration bot, but I will execute this command in the final version!"})
+        # Call real backend AI endpoint
+        ai_resp = _api("POST", "/api/v1/chat", {"message": prompt, "tenant_id": st.session_state.tenant_id})
+        if ai_resp and isinstance(ai_resp, dict) and ai_resp.get("reply"):
+            reply = ai_resp["reply"]
+            if ai_resp.get("used_ai"):
+                reply = "🤖 " + reply
+        else:
+            # Backend offline — local fallback
+            reply = f"I understand you want to: **'{prompt}'**. (Backend offline — running in demo mode.)"
+        st.session_state.chat_history.append({"role": "assistant", "content": reply})
         st.rerun()
 
 with main_col:
@@ -1640,8 +1679,9 @@ with main_col:
                 if not st.session_state.is_finalized:
                     if st.button("✅ Finalize & Commit to Database"):
                         if st.session_state.access_token:
-                            sname_map = {s["id"]: s["name"] for s in st.session_state.sections}
-                            subject_map = {s["name"]: s.get("id") for s in st.session_state.subjects if s.get("name")}
+                            all_secs = st.session_state.jhs_sections + st.session_state.shs_sections
+                            sname_map = {s["id"]: s["name"] for s in all_secs}
+                            subject_map = {s["name"]: s.get("id") for s in (st.session_state.jhs_subjects + st.session_state.shs_subjects) if s.get("name")}
                             room_map = {str(r["room_number"]): r.get("id") for r in st.session_state.rooms_db if r.get("room_number")}
                             faculty_map = {t["name"]: t.get("id") for t in st.session_state.teachers if t.get("name") and t.get("id")}
                             missing_subj = sorted({sub for _, sub, _, _ in st.session_state.pending_schedule if subject_map.get(sub) is None})
@@ -1687,12 +1727,13 @@ with main_col:
         if st.session_state.pending_schedule:
             st.markdown('<hr class="section-divider">', unsafe_allow_html=True)
             st.markdown('<div class="block-label">📅 Timetable Preview</div>', unsafe_allow_html=True)
-            section_names_map = {s["id"]: s["name"] for s in st.session_state.sections}
+            _all_secs = st.session_state.jhs_sections + st.session_state.shs_sections
+            section_names_map = {s["id"]: s["name"] for s in _all_secs}
             view_type = st.radio("View", ["📋 Student View", "👩‍🏫 Instructor View"], horizontal=True)
 
             if view_type == "📋 Student View":
                 sel_sec_id = st.selectbox(
-                    "Section", [s["id"] for s in st.session_state.sections],
+                    "Section", [s["id"] for s in _all_secs],
                     format_func=lambda x: section_names_map.get(x, str(x)),
                 )
                 rows = []
@@ -1765,9 +1806,10 @@ with main_col:
         if st.session_state.pending_schedule:
             st.markdown('<hr class="section-divider">', unsafe_allow_html=True)
             st.markdown('<div class="block-label">📥 Export</div>', unsafe_allow_html=True)
-            section_names_map = {s["id"]: s["name"] for s in st.session_state.sections}
-            sections_ids      = [s["id"] for s in st.session_state.sections]
-            subjects_list     = [s for s in st.session_state.subjects]
+            _export_secs      = st.session_state.jhs_sections + st.session_state.shs_sections
+            section_names_map = {s["id"]: s["name"] for s in _export_secs}
+            sections_ids      = [s["id"] for s in _export_secs]
+            subjects_list     = st.session_state.jhs_subjects + st.session_state.shs_subjects
 
             exp1, exp2 = st.columns(2)
             with exp1:

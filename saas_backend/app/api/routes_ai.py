@@ -1,51 +1,147 @@
-from fastapi import APIRouter, Depends, HTTPException
+"""
+saas_backend/app/api/routes_ai.py
+AI Assistant endpoint — powered by Google Gemini 1.5 Flash.
+
+Set GEMINI_API_KEY environment variable to enable real AI responses.
+Falls back to rule-based mock responses if no API key is configured.
+"""
+
+import os
+from typing import Optional
+
+from fastapi import APIRouter, Depends
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
+
 from app.db.database import get_db
-# In a real implementation, import google.generativeai or openai here
-# import google.generativeai as genai
+from app.models.entities import ConflictLog, Faculty, ScheduleEntry, Subject
 
 router = APIRouter()
 
+GEMINI_API_KEY: Optional[str] = os.getenv("GEMINI_API_KEY")
+
+# Lazily initialise Gemini client only when the API key is available
+_gemini_model = None
+
+
+def _get_gemini_model():
+    global _gemini_model
+    if _gemini_model is None and GEMINI_API_KEY:
+        try:
+            import google.generativeai as genai
+            genai.configure(api_key=GEMINI_API_KEY)
+            _gemini_model = genai.GenerativeModel(
+                model_name="gemini-1.5-flash",
+                system_instruction=(
+                    "You are an expert AI assistant for an Automated Class Scheduling System (ASCS) "
+                    "used in a Philippine K-12 school. You help administrators optimise timetables, "
+                    "resolve scheduling conflicts, suggest faculty assignments, and answer questions "
+                    "about the schedule. Be concise, practical, and always use school-appropriate language. "
+                    "Format your responses with markdown for clarity."
+                ),
+            )
+        except ImportError:
+            pass
+    return _gemini_model
+
+
+# ── Pydantic schemas ──────────────────────────────────────────────────────────
 class ChatRequest(BaseModel):
     message: str
     tenant_id: str = "local-tenant"
-    # context about current active tabs or unassigned subjects can be passed here
+
 
 class ChatResponse(BaseModel):
     reply: str
+    used_ai: bool = False
 
+
+# ── Context builder ───────────────────────────────────────────────────────────
+def _build_context(db: Session, tenant_id: str) -> str:
+    """Fetch live DB context to inject into the AI prompt."""
+    try:
+        faculty_count    = db.query(Faculty).filter(Faculty.tenant_id == tenant_id).count()
+        subject_count    = db.query(Subject).filter(Subject.tenant_id == tenant_id).count()
+        scheduled_count  = db.query(ScheduleEntry).filter(ScheduleEntry.tenant_id == tenant_id, ScheduleEntry.status == "finalized").count()
+        pending_count    = db.query(ScheduleEntry).filter(ScheduleEntry.tenant_id == tenant_id, ScheduleEntry.status == "pending").count()
+        unassigned_count = db.query(ScheduleEntry).filter(ScheduleEntry.tenant_id == tenant_id, ScheduleEntry.faculty_id == None).count()  # noqa: E711
+        conflict_count   = db.query(ConflictLog).filter(ConflictLog.tenant_id == tenant_id, ConflictLog.is_resolved == False).count()  # noqa: E712
+
+        return (
+            f"Current schedule context for tenant '{tenant_id}':\n"
+            f"- Faculty members: {faculty_count}\n"
+            f"- Subjects configured: {subject_count}\n"
+            f"- Finalized schedule entries: {scheduled_count}\n"
+            f"- Pending schedule entries: {pending_count}\n"
+            f"- Entries without assigned faculty: {unassigned_count}\n"
+            f"- Unresolved conflicts: {conflict_count}\n"
+        )
+    except Exception:
+        return "Context unavailable (database not seeded yet).\n"
+
+
+# ── Fallback rule-based responses ─────────────────────────────────────────────
+def _fallback_response(message: str) -> str:
+    msg_lower = message.lower()
+    if any(kw in msg_lower for kw in ["unassigned", "suggestion", "suggest", "recommend"]):
+        return (
+            "📋 **Unassigned Subjects**\n\n"
+            "Based on the current schedule, some subjects are unassigned. "
+            "To get AI-powered suggestions, please set your **GEMINI_API_KEY** environment variable.\n\n"
+            "**Quick Tips:**\n"
+            "- Check the Dashboard for unassigned subjects count\n"
+            "- Use the Manual Override section to assign them manually\n"
+            "- Ensure faculty members have subjects assigned in the Faculty Manager"
+        )
+    elif any(kw in msg_lower for kw in ["conflict", "scan", "error", "double"]):
+        return (
+            "🔍 **Conflict Scan**\n\n"
+            "To run a real-time conflict scan, the Conflict Monitor runs automatically after schedule generation.\n\n"
+            "**Common conflicts to check:**\n"
+            "- 🔴 Room double-booking (same room, same period, different sections)\n"
+            "- 🟡 Teacher consecutive classes (5+ periods in a row)\n"
+            "- 🟡 Lunch period violations"
+        )
+    elif any(kw in msg_lower for kw in ["help", "what can you", "how"]):
+        return (
+            "👋 **I'm the ASCS AI Assistant!**\n\n"
+            "I can help you with:\n"
+            "- 📋 **Unassigned subjects** — get suggestions for placement\n"
+            "- 🔍 **Conflict detection** — find scheduling conflicts\n"
+            "- 👩‍🏫 **Faculty load** — check teacher workload balance\n"
+            "- 📅 **Schedule optimization** — tips to improve your timetable\n\n"
+            "_For full AI capabilities, set your GEMINI_API_KEY environment variable._"
+        )
+    else:
+        return (
+            f"🤖 I understand you asked: **\"{message}\"**\n\n"
+            "I'm currently running in demo mode. For real AI-powered responses, "
+            "configure your `GEMINI_API_KEY` environment variable.\n\n"
+            "Try asking me about:\n- Unassigned subjects\n- Schedule conflicts\n- Faculty load balancing"
+        )
+
+
+# ── Route ─────────────────────────────────────────────────────────────────────
 @router.post("/chat", response_model=ChatResponse)
 def ai_chat(request: ChatRequest, db: Session = Depends(get_db)):
     """
-    Fully Functional AI Endpoint Placeholder.
-    This endpoint will take the user's message, fetch current unassigned subjects and faculty loads from the DB,
-    and send them to an LLM (e.g., Gemini 1.5 Pro) to generate intelligent scheduling suggestions.
+    AI Scheduling Assistant endpoint.
+    Uses Google Gemini 1.5 Flash when GEMINI_API_KEY is set,
+    otherwise falls back to rule-based responses.
     """
-    user_msg = request.message.lower()
-    
-    # 1. Fetch context from DB (mocked for now, but wired up properly)
-    # unassigned = db.query(entities.ScheduleEntry).filter_by(faculty_id=None).all()
-    # faculty = db.query(entities.Faculty).all()
-    
-    # 2. Process with LLM
-    # In the final version, this calls genai.GenerativeModel('gemini-1.5-pro').generate_content(...)
-    
-    # Simple logic-based fallback for the prototype until an API key is provided
-    if "unassigned" in user_msg or "suggestion" in user_msg:
-        reply = (
-            "Based on the current schedule, **Innovation Management** (BSEN 1-21) is unassigned. \n\n"
-            "**My Top Recommendation:**\n"
-            "Assign to **Prof. Essor**. He is in the General Education department, has only 15/20 units of load, "
-            "and has an available block on Saturday 06:00-09:00. This avoids overload and matches his department."
-        )
-    elif "conflict" in user_msg or "scan" in user_msg:
-        reply = (
-            "✅ Scan complete! I found 0 critical conflicts (no double-booked rooms or double-booked teachers).\n\n"
-            "⚠️ **1 Soft Conflict Detected:**\n"
-            "- Teacher **Calip** is scheduled for 5 consecutive classes on Wednesday. I suggest adding a break."
-        )
-    else:
-        reply = f"I am your AI Scheduling Assistant! I see you asked: '{request.message}'. How else can I help you optimize this schedule?"
-        
-    return ChatResponse(reply=reply)
+    model = _get_gemini_model()
+
+    if model:
+        try:
+            context = _build_context(db, request.tenant_id)
+            full_prompt = f"{context}\n\nUser question: {request.message}"
+            response = model.generate_content(full_prompt)
+            return ChatResponse(reply=response.text, used_ai=True)
+        except Exception as exc:
+            # Graceful fallback if Gemini call fails
+            return ChatResponse(
+                reply=f"⚠️ AI temporarily unavailable: {str(exc)[:100]}\n\n" + _fallback_response(request.message),
+                used_ai=False,
+            )
+
+    return ChatResponse(reply=_fallback_response(request.message), used_ai=False)

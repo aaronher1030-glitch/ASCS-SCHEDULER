@@ -8,6 +8,10 @@ venv/
 ENV/
 env/
 
+# Scratch & Dev artifacts
+scratch/
+Streamlit/assets/
+
 # Next.js / Node
 node_modules/
 .next/
