@@ -1,10 +1,18 @@
 # -*- mode: python ; coding: utf-8 -*-
 from PyInstaller.utils.hooks import collect_all
 
-datas = [('Streamlit/App.py', 'Streamlit')]
+datas = [('Streamlit', 'Streamlit'), ('.streamlit', '.streamlit')]
 binaries = []
-hiddenimports = ['streamlit', 'pandas', 'ortools', 'openpyxl', 'requests']
+hiddenimports = ['streamlit', 'streamlit.web.cli', 'streamlit.runtime', 'streamlit.components.v1', 'pandas', 'numpy', 'openpyxl', 'openpyxl.styles', 'openpyxl.utils', 'ortools', 'ortools.sat', 'ortools.sat.python', 'ortools.sat.python.cp_model', 'fpdf', 'fpdf.fpdf', 'sqlalchemy', 'sqlalchemy.dialects.sqlite', 'alembic', 'fastapi', 'uvicorn', 'uvicorn.main', 'uvicorn.config', 'jose', 'jose.jwt', 'passlib', 'passlib.context', 'pydantic', 'pydantic.v1', 'requests', 'httpx', 'multipart', 'python_multipart', 'anyio', 'starlette']
 tmp_ret = collect_all('streamlit')
+datas += tmp_ret[0]; binaries += tmp_ret[1]; hiddenimports += tmp_ret[2]
+tmp_ret = collect_all('altair')
+datas += tmp_ret[0]; binaries += tmp_ret[1]; hiddenimports += tmp_ret[2]
+tmp_ret = collect_all('pandas')
+datas += tmp_ret[0]; binaries += tmp_ret[1]; hiddenimports += tmp_ret[2]
+tmp_ret = collect_all('ortools')
+datas += tmp_ret[0]; binaries += tmp_ret[1]; hiddenimports += tmp_ret[2]
+tmp_ret = collect_all('fpdf')
 datas += tmp_ret[0]; binaries += tmp_ret[1]; hiddenimports += tmp_ret[2]
 
 

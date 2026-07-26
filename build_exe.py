@@ -6,7 +6,8 @@ import PyInstaller.__main__
 import os
 
 datas = [
-    ("Streamlit/App.py", "Streamlit"),
+    ("Streamlit", "Streamlit"),
+    (".streamlit", ".streamlit"),
 ]
 
 hidden_imports = [

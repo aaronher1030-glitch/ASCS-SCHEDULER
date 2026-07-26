@@ -14,22 +14,17 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from app.db.database import get_db
-from app.models.entities import ConflictLog, Faculty, ScheduleEntry, Subject
-
 router = APIRouter()
-
-GEMINI_API_KEY: Optional[str] = os.getenv("GEMINI_API_KEY")
-
-# Lazily initialise Gemini client only when the API key is available
 _gemini_model = None
 
 
 def _get_gemini_model():
     global _gemini_model
-    if _gemini_model is None and GEMINI_API_KEY:
+    api_key = os.getenv("GEMINI_API_KEY")
+    if _gemini_model is None and api_key:
         try:
             import google.generativeai as genai
-            genai.configure(api_key=GEMINI_API_KEY)
+            genai.configure(api_key=api_key)
             _gemini_model = genai.GenerativeModel(
                 model_name="gemini-1.5-flash",
                 system_instruction=(
@@ -40,7 +35,7 @@ def _get_gemini_model():
                     "Format your responses with markdown for clarity."
                 ),
             )
-        except ImportError:
+        except Exception:
             pass
     return _gemini_model
 

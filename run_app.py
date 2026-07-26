@@ -9,7 +9,13 @@ def main():
     else:
         base_path = os.path.dirname(os.path.abspath(__file__))
     
-    app_path = os.path.join(base_path, "Streamlit", "App.py")
+    candidates = [
+        os.path.join(base_path, "Streamlit", "App.py"),
+        os.path.join(base_path, "App.py"),
+        os.path.join(os.getcwd(), "Streamlit", "App.py"),
+        os.path.join(os.getcwd(), "App.py"),
+    ]
+    app_path = next((c for c in candidates if os.path.exists(c)), candidates[0])
     
     # Simulate the `streamlit run App.py` command
     sys.argv = ["streamlit", "run", app_path, "--global.developmentMode=false", "--server.port=6767"]
