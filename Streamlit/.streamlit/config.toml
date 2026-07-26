@@ -1,4 +1,5 @@
 [server]
+port = 6767
 headless = true
 enableCORS = false
 enableWebsocketCompression = true

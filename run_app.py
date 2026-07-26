@@ -12,7 +12,7 @@ def main():
     app_path = os.path.join(base_path, "Streamlit", "App.py")
     
     # Simulate the `streamlit run App.py` command
-    sys.argv = ["streamlit", "run", app_path, "--global.developmentMode=false"]
+    sys.argv = ["streamlit", "run", app_path, "--global.developmentMode=false", "--server.port=6767"]
     
     sys.exit(stcli.main())
 
