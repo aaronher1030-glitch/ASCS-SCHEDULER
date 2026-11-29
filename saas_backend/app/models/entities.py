@@ -12,6 +12,7 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     Integer,
+    JSON,
     String,
     Text,
 )
@@ -24,16 +25,21 @@ from app.db.database import Base
 # ── JSON column helper (SQLite-compatible) ────────────────────────────────────
 class JSONType(TypeDecorator):
     """Stores Python dict/list as JSON text in SQLite; uses native JSON in Postgres."""
-    impl = TEXT
+    impl = JSON
     cache_ok = True
 
+    def load_dialect_impl(self, dialect):
+        if dialect.name == "sqlite":
+            return dialect.type_descriptor(TEXT)
+        return dialect.type_descriptor(self.impl)
+
     def process_bind_param(self, value, dialect):
-        if value is not None:
+        if dialect.name == "sqlite" and value is not None:
             return json.dumps(value)
         return value
 
     def process_result_value(self, value, dialect):
-        if value is not None:
+        if dialect.name == "sqlite" and value is not None:
             return json.loads(value)
         return value
 
