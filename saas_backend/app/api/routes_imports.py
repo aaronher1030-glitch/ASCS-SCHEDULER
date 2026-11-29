@@ -5,7 +5,7 @@ CSV import/validation routes for bulk onboarding of faculty, rooms, and subjects
 
 import csv
 import io
-from typing import List
+from typing import List, Literal
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from pydantic import BaseModel
@@ -104,7 +104,7 @@ async def import_subjects_csv(file: UploadFile = File(...),
 @router.post("/imports/csv", response_model=ImportResult)
 async def import_generic_csv(
     file: UploadFile = File(...),
-    resource_type: str = Query("faculty", enum=["faculty", "rooms", "subjects"]),
+    resource_type: Literal["faculty", "rooms", "subjects"] = Query("faculty"),
     _: User = Depends(require_roles("admin", "scheduler", "registrar")),
     tenant_id: str = Depends(require_tenant_access),
 ):
