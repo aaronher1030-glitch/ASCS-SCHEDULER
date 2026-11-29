@@ -1,4 +1,9 @@
-const API_BASE = 'http://localhost:8000/api/v1';
+const API_ORIGIN = (process.env.NEXT_PUBLIC_API_URL ?? '').replace(/\/$/, '');
+const API_BASE = `${API_ORIGIN}/api/v1`;
+
+export function getApiOrigin(): string {
+  return API_ORIGIN;
+}
 
 export function getToken(): string | null {
   if (typeof window === 'undefined') return null;
@@ -8,7 +13,7 @@ export function getToken(): string | null {
 export async function apiFetch(path: string, options: RequestInit = {}) {
   const token = getToken();
   const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
+    ...(options.body instanceof FormData ? {} : { 'Content-Type': 'application/json' }),
     ...(options.headers as Record<string, string> || {}),
   };
   if (token) {

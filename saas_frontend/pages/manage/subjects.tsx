@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import AppShell from '../../components/AppShell';
 import { apiGet, apiPost, apiDelete } from '../../lib/api';
+import { getTenantId } from '../../lib/tenant';
 
 interface Subject { id: number; code: string; title: string; units: number; year_level: string; required_hours_per_week: number; tenant_id: string; }
 
@@ -23,7 +24,7 @@ export default function SubjectsPage() {
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault(); setError('');
     try {
-      await apiPost('/subjects', { ...form, tenant_id: 'local-tenant' });
+      await apiPost('/subjects', { ...form, tenant_id: getTenantId() });
       setForm({ code: '', title: '', units: 3, year_level: 'Grade 7', required_hours_per_week: 5 });
       setShowForm(false); load();
     } catch (err: any) { setError(err.message); }

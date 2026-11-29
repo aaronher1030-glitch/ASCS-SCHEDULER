@@ -24,7 +24,7 @@ services:
     ports:
       - "8000:8000"
     environment:
-      - SCAS_DATABASE_URL=postgresql://scas_user:scas_password@db:5432/scas_db
+      - DATABASE_URL=postgresql://scas_user:scas_password@db:5432/scas_db
     depends_on:
       db:
         condition: service_healthy

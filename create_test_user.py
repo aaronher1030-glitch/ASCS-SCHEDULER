@@ -111,6 +111,17 @@ def _seed_subjects(db):
         print(f"OK  Subject {s['code']} — {s['title']}.")
 
 
+def _seed_bsanhs(db):
+    try:
+        from app.services.seeder_bsanhs import seed_bsanhs_data
+        print("\nSeeding Official BSANHS Grade 10 Schedule dataset...")
+        for t in ["deped-national", "local-tenant"]:
+            res = seed_bsanhs_data(db, tenant_id=t, clear_existing=True)
+            print(f"OK  BSANHS seeded for tenant '{t}': {res['sections_count']} sections, {res['faculty_count']} faculty, {res['rooms_count']} rooms, {res['schedule_entries_count']} entries.")
+    except Exception as e:
+        print(f"WARN Could not seed BSANHS: {e}")
+
+
 def main():
     print("\nSCAS Bootstrap")
     print("=" * 44)
@@ -121,6 +132,10 @@ def main():
         _seed_rooms(db)
         _seed_subjects(db)
         db.commit()
+
+        # Seed BSANHS official dataset
+        _seed_bsanhs(db)
+
     print("=" * 44)
     print("Bootstrap complete.  Login: admin@deped.gov.ph / password123\n")
 

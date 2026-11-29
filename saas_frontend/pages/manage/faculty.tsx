@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import AppShell from '../../components/AppShell';
 import { apiGet, apiPost, apiDelete } from '../../lib/api';
+import { getTenantId } from '../../lib/tenant';
 
 interface Faculty { id: number; name: string; department: string; employment_type: string; tenant_id: string; }
 
@@ -21,7 +22,7 @@ export default function FacultyPage() {
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault(); setError('');
     try {
-      await apiPost('/faculty', { ...form, tenant_id: 'local-tenant' });
+      await apiPost('/faculty', { ...form, tenant_id: getTenantId() });
       setForm({ name: '', department: 'General', employment_type: 'Full-time' });
       setShowForm(false); load();
     } catch (err: any) { setError(err.message); }

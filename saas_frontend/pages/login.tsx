@@ -1,230 +1,268 @@
 import React, { useState } from 'react';
 import Head from 'next/head';
 import { useRouter } from 'next/router';
+import { LockClosedIcon, PersonIcon } from '@radix-ui/react-icons';
+import { getApiOrigin } from '../lib/api';
+import { registrationEnabled } from '../lib/tenant';
 
 export default function Login() {
   const router = useRouter();
-  const [email, setEmail] = useState('');
-  const [otp, setOtp] = useState('');
-  const [step, setStep] = useState<'EMAIL' | 'OTP'>('EMAIL');
+  const [mode, setMode] = useState<'login' | 'register'>('login');
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [info, setInfo] = useState('');
 
-  const handleRequestOTP = async (e: React.FormEvent) => {
+  const apiBase = `${getApiOrigin()}/api/v1`;
+  const allowRegistration = registrationEnabled();
+
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!email) return;
-    
+    if (!username || !password) return;
     setLoading(true);
     setError('');
-    
-    try {
-      const res = await fetch('http://localhost:8000/api/v1/auth/request-otp', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email })
-      });
-      
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.detail || 'Failed to request OTP');
-      
-      setStep('OTP');
-    } catch (err: any) {
-      setError(err.message);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleVerifyOTP = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!otp) return;
-
-    setLoading(true);
-    setError('');
+    setInfo('');
 
     try {
-      const res = await fetch('http://localhost:8000/api/v1/auth/verify-otp', {
+      if (mode === 'register') {
+        const regRes = await fetch(`${apiBase}/auth/register`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ username, password }),
+        });
+        const regData = await regRes.json().catch(() => ({}));
+        if (!regRes.ok) throw new Error(regData.detail || 'Registration failed');
+        setInfo('Account created. Signing in...');
+      }
+
+      const form = new URLSearchParams();
+      form.append('username', username);
+      form.append('password', password);
+
+      const res = await fetch(`${apiBase}/auth/token`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, code: otp })
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: form.toString(),
       });
-      
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.detail || 'Invalid OTP code');
-      
-      // Save token and redirect
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.detail || 'Invalid username or password');
+
       localStorage.setItem('ascs_token', data.access_token);
+      localStorage.setItem('ascs_user', JSON.stringify({
+        username: data.username,
+        role: data.role,
+        tenant_id: data.tenant_id,
+      }));
       router.push('/');
     } catch (err: any) {
-      setError(err.message);
+      setError(err.message || 'Unable to reach Aquinian Schedule API');
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <div style={{
-      display: 'flex',
-      flexDirection: 'column',
-      height: '100vh',
-      fontFamily: 'Inter, Poppins, sans-serif',
-      backgroundColor: '#f4f6f9',
-      justifyContent: 'center',
-      alignItems: 'center'
-    }}>
+    <div style={styles.page}>
       <Head>
-        <title>Login - ASCS</title>
-        <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Poppins:wght@500;600;700&display=swap" rel="stylesheet" />
+        <title>Sign In — Aquinian Schedule</title>
       </Head>
 
-      <div style={{
-        background: '#ffffff',
-        padding: '40px',
-        borderRadius: '16px',
-        boxShadow: '0 10px 30px rgba(0,0,0,0.05)',
-        width: '400px',
-        textAlign: 'center',
-        border: '1px solid #e2e8f0'
-      }}>
-        <div style={{
-          display: 'flex',
-          justifyContent: 'center',
-          gap: '12px',
-          marginBottom: '24px'
-        }}>
-          <img src="https://upload.wikimedia.org/wikipedia/commons/thumb/8/8c/Department_of_Education_%28DepEd%29.svg/1024px-Department_of_Education_%28DepEd%29.svg.png" alt="DepEd Logo" style={{ height: '60px' }} />
+      <div style={styles.card}>
+        <div style={styles.brandRow}>
+          <div style={styles.logoBadge}>AS</div>
+          <div style={{ textAlign: 'left' }}>
+            <div style={styles.brandTitle}>Aquinian Schedule</div>
+            <div style={styles.brandSub}>Benigno S. Aquino National High School</div>
+          </div>
         </div>
 
-        <h1 style={{
-          fontFamily: 'Poppins, sans-serif',
-          fontWeight: 700,
-          fontSize: '24px',
-          color: '#0038A8',
-          marginBottom: '8px',
-          marginTop: 0
-        }}>
-          ASCS Portal
-        </h1>
-        <p style={{
-          color: '#64748b',
-          fontSize: '14px',
-          marginBottom: '32px'
-        }}>
-          {step === 'EMAIL' ? 'Enter your email to receive a login code.' : `Enter the 6-digit code sent to ${email}`}
-        </p>
-
-        {error && (
-          <div style={{
-            backgroundColor: '#fee2e2',
-            color: '#b91c1c',
-            padding: '12px',
-            borderRadius: '8px',
-            fontSize: '13px',
-            marginBottom: '24px',
-            fontWeight: 500
-          }}>
-            {error}
-          </div>
-        )}
-
-        {step === 'EMAIL' ? (
-          <form onSubmit={handleRequestOTP} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-            <input
-              type="email"
-              placeholder="name@school.edu.ph"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              required
-              style={{
-                backgroundColor: '#f8fafc',
-                border: '1px solid #e2e8f0',
-                borderRadius: '8px',
-                padding: '14px 16px',
-                fontSize: '15px',
-                outline: 'none',
-                width: '100%',
-                boxSizing: 'border-box'
-              }}
-            />
+        {allowRegistration && (
+          <div style={styles.tabRow}>
             <button
-              type="submit"
-              disabled={loading}
-              style={{
-                backgroundColor: '#0038A8',
-                color: '#ffffff',
-                padding: '14px',
-                borderRadius: '8px',
-                fontWeight: 600,
-                fontSize: '15px',
-                border: 'none',
-                cursor: loading ? 'not-allowed' : 'pointer',
-                opacity: loading ? 0.7 : 1,
-                boxShadow: '0 4px 6px rgba(0, 56, 168, 0.2)',
-                transition: 'all 0.2s'
-              }}
+              type="button"
+              onClick={() => { setMode('login'); setError(''); setInfo(''); }}
+              style={mode === 'login' ? styles.tabActive : styles.tab}
             >
-              {loading ? 'Sending...' : 'Send Login Code'}
-            </button>
-          </form>
-        ) : (
-          <form onSubmit={handleVerifyOTP} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-            <input
-              type="text"
-              placeholder="123456"
-              value={otp}
-              onChange={(e) => setOtp(e.target.value)}
-              required
-              maxLength={6}
-              style={{
-                backgroundColor: '#f8fafc',
-                border: '1px solid #e2e8f0',
-                borderRadius: '8px',
-                padding: '14px 16px',
-                fontSize: '24px',
-                letterSpacing: '8px',
-                textAlign: 'center',
-                outline: 'none',
-                width: '100%',
-                boxSizing: 'border-box',
-                fontFamily: 'monospace'
-              }}
-            />
-            <button
-              type="submit"
-              disabled={loading}
-              style={{
-                backgroundColor: '#0038A8',
-                color: '#ffffff',
-                padding: '14px',
-                borderRadius: '8px',
-                fontWeight: 600,
-                fontSize: '15px',
-                border: 'none',
-                cursor: loading ? 'not-allowed' : 'pointer',
-                opacity: loading ? 0.7 : 1,
-                boxShadow: '0 4px 6px rgba(0, 56, 168, 0.2)',
-                transition: 'all 0.2s'
-              }}
-            >
-              {loading ? 'Verifying...' : 'Verify & Login'}
+              Sign In
             </button>
             <button
               type="button"
-              onClick={() => { setStep('EMAIL'); setOtp(''); setError(''); }}
-              style={{
-                background: 'none',
-                border: 'none',
-                color: '#64748b',
-                fontSize: '13px',
-                cursor: 'pointer',
-                textDecoration: 'underline'
-              }}
+              onClick={() => { setMode('register'); setError(''); setInfo(''); }}
+              style={mode === 'register' ? styles.tabActive : styles.tab}
             >
-              Use a different email
+              Create Account
             </button>
-          </form>
+          </div>
         )}
+
+        {error && <div style={styles.errorBox}>{error}</div>}
+        {info && <div style={styles.infoBox}>{info}</div>}
+
+        <form onSubmit={handleSubmit} style={styles.form}>
+          <label style={styles.label}>
+            <span style={styles.labelText}><PersonIcon /> Username or DepEd Email</span>
+            <input
+              type="text"
+              value={username}
+              onChange={(e) => setUsername(e.target.value)}
+              placeholder="admin@deped.gov.ph"
+              required
+              style={styles.input}
+            />
+          </label>
+
+          <label style={styles.label}>
+            <span style={styles.labelText}><LockClosedIcon /> Password</span>
+            <input
+              type="password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder="Enter password"
+              required
+              style={styles.input}
+            />
+          </label>
+
+          <button type="submit" disabled={loading} style={styles.submitBtn}>
+            {loading ? 'Please wait...' : mode === 'login' || !allowRegistration ? 'Sign In' : 'Create Account & Sign In'}
+          </button>
+        </form>
       </div>
     </div>
   );
 }
+
+const styles: Record<string, React.CSSProperties> = {
+  page: {
+    minHeight: '100vh',
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#f4f6f9',
+    fontFamily: 'Inter, system-ui, sans-serif',
+    padding: 16,
+  },
+  card: {
+    width: '100%',
+    maxWidth: 420,
+    backgroundColor: '#ffffff',
+    border: '1px solid #e2e8f0',
+    borderRadius: 12,
+    padding: 32,
+    boxShadow: '0 8px 24px rgba(15, 23, 42, 0.06)',
+  },
+  brandRow: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 12,
+    marginBottom: 24,
+  },
+  logoBadge: {
+    width: 42,
+    height: 42,
+    borderRadius: 8,
+    backgroundColor: '#0038A8',
+    color: '#ffffff',
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    fontWeight: 800,
+    fontSize: 16,
+    flexShrink: 0,
+  },
+  brandTitle: {
+    fontWeight: 700,
+    fontSize: 18,
+    color: '#0038A8',
+    lineHeight: 1.2,
+  },
+  brandSub: {
+    fontSize: 12,
+    color: '#64748b',
+  },
+  tabRow: {
+    display: 'grid',
+    gridTemplateColumns: '1fr 1fr',
+    gap: 8,
+    marginBottom: 20,
+    backgroundColor: '#f1f5f9',
+    padding: 4,
+    borderRadius: 8,
+  },
+  tab: {
+    padding: '8px 12px',
+    border: 'none',
+    background: 'transparent',
+    borderRadius: 6,
+    fontSize: 13,
+    fontWeight: 600,
+    color: '#475569',
+    cursor: 'pointer',
+  },
+  tabActive: {
+    padding: '8px 12px',
+    border: 'none',
+    background: '#ffffff',
+    borderRadius: 6,
+    fontSize: 13,
+    fontWeight: 600,
+    color: '#0038A8',
+    boxShadow: '0 1px 3px rgba(0,0,0,0.08)',
+    cursor: 'pointer',
+  },
+  errorBox: {
+    backgroundColor: '#fef2f2',
+    border: '1px solid #fecaca',
+    color: '#b91c1c',
+    padding: '10px 12px',
+    borderRadius: 8,
+    fontSize: 13,
+    marginBottom: 16,
+  },
+  infoBox: {
+    backgroundColor: '#eff6ff',
+    border: '1px solid #bfdbfe',
+    color: '#1d4ed8',
+    padding: '10px 12px',
+    borderRadius: 8,
+    fontSize: 13,
+    marginBottom: 16,
+  },
+  form: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 16,
+  },
+  label: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 6,
+  },
+  labelText: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 6,
+    fontSize: 13,
+    fontWeight: 600,
+    color: '#334155',
+  },
+  input: {
+    padding: '10px 12px',
+    borderRadius: 8,
+    border: '1px solid #cbd5e1',
+    fontSize: 14,
+    outline: 'none',
+  },
+  submitBtn: {
+    marginTop: 4,
+    padding: '11px 16px',
+    borderRadius: 8,
+    border: 'none',
+    backgroundColor: '#0038A8',
+    color: '#ffffff',
+    fontSize: 14,
+    fontWeight: 600,
+    cursor: 'pointer',
+  },
+};

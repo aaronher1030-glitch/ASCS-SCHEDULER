@@ -1,0 +1,19 @@
+[framework]
+name = "nextjs"
+# Cloudflare Pages auto-detects Next.js from the framework preset
+
+[build]
+# Next.js build output directory
+dist_dir = "dist"
+
+[functions]
+# Serverless API functions (if needed)
+# prefix = "api"
+
+# Add environment variables for production
+# [env.production]
+# JWT_SECRET = "change-this-in-dashboard"
+# DATABASE_URL = "d1:saas-prod"  # Cloudflare D1 database reference
+# API_ORIGIN = "https://your-deployed-url.com"
+
+# node_compat = true  # Enable Node.js compat for newer deps

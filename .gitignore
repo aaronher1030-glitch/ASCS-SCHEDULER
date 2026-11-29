@@ -18,7 +18,11 @@ node_modules/
 out/
 build/
 dist/
+*.tsbuildinfo
 .env*.local
+
+# Cloudflare local state
+.wrangler/
 
 # Databases
 *.db

@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import AppShell from '../../components/AppShell';
 import { apiGet, apiPost, apiDelete } from '../../lib/api';
+import { getTenantId } from '../../lib/tenant';
 
 interface Room { id: number; room_number: string; capacity: number; floor: number; is_available: boolean; tenant_id: string; }
 
@@ -21,7 +22,7 @@ export default function RoomsPage() {
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault(); setError('');
     try {
-      await apiPost('/rooms', { ...form, is_available: true, tenant_id: 'local-tenant' });
+      await apiPost('/rooms', { ...form, is_available: true, tenant_id: getTenantId() });
       setForm({ room_number: '', capacity: 40, floor: 1 });
       setShowForm(false); load();
     } catch (err: any) { setError(err.message); }
