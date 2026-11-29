@@ -32,14 +32,16 @@ def upgrade() -> None:
     # ── build_jobs ─────────────────────────────────────────────────────────────
     op.create_table(
         "build_jobs",
-        sa.Column("id",           sa.Integer(),  primary_key=True),
-        sa.Column("status",       sa.String(30), nullable=False, server_default="queued"),
-        sa.Column("request_json", sa.Text(),     nullable=False, server_default="{}"),
-        sa.Column("result_json",  sa.Text(),     nullable=True),
-        sa.Column("error_msg",    sa.Text(),     nullable=True),
-        sa.Column("tenant_id",    sa.String(120), nullable=False, server_default="default-tenant"),
-        sa.Column("created_at",   sa.DateTime(), nullable=False),
-        sa.Column("updated_at",   sa.DateTime(), nullable=False),
+        sa.Column("id", sa.String(64), primary_key=True),
+        sa.Column("status", sa.String(30), nullable=False, server_default="queued"),
+        sa.Column("request_payload", sa.JSON(), nullable=False, server_default="{}"),
+        sa.Column("artifact", sa.JSON(), nullable=True),
+        sa.Column("error", sa.Text(), nullable=True),
+        sa.Column("progress", sa.Integer(), nullable=False, server_default="0"),
+        sa.Column("tenant_id", sa.String(120), nullable=False, server_default="default-tenant"),
+        sa.Column("school_id", sa.String(120), nullable=True),
+        sa.Column("created_at", sa.DateTime(), nullable=False),
+        sa.Column("updated_at", sa.DateTime(), nullable=False),
     )
     op.create_index("ix_build_jobs_tenant_id", "build_jobs", ["tenant_id"])
     op.create_index("ix_build_jobs_status",    "build_jobs", ["status"])

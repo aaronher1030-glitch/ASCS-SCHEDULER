@@ -3,28 +3,11 @@ saas_backend/tests/test_faculty.py
 Unit tests for Faculty CRUD endpoints.
 """
 
-import pytest
 
 
-def _auth_header(client) -> dict:
-    """Helper to register and log in a test admin, returning Authorization header."""
-    client.post("/api/v1/auth/register", json={
-        "username": "fac_admin@school.ph",
-        "password": "facpass123",
-        "role": "admin",
-        "tenant_id": "test-tenant",
-    })
-    resp = client.post("/api/v1/auth/token", data={
-        "username": "fac_admin@school.ph",
-        "password": "facpass123",
-    })
-    token = resp.json().get("access_token", "")
-    return {"Authorization": f"Bearer {token}"}
-
-
-def test_create_faculty(client):
+def test_create_faculty(client, auth_header):
     """Admin can create a new faculty member."""
-    headers = _auth_header(client)
+    headers = auth_header("fac_admin@school.ph", "facpass123", role="admin", tenant_id="test-tenant")
     resp = client.post("/api/v1/faculty", json={
         "name": "Maria Santos",
         "department": "Science",
@@ -38,9 +21,9 @@ def test_create_faculty(client):
     assert "id" in data
 
 
-def test_list_faculty(client):
+def test_list_faculty(client, auth_header):
     """Faculty list endpoint returns a list."""
-    headers = _auth_header(client)
+    headers = auth_header("fac_admin@school.ph", "facpass123", role="admin", tenant_id="test-tenant")
     client.post("/api/v1/faculty", json={
         "name": "Jose Reyes",
         "department": "Math",
@@ -53,9 +36,9 @@ def test_list_faculty(client):
     assert isinstance(resp.json(), list)
 
 
-def test_get_faculty_by_id(client):
+def test_get_faculty_by_id(client, auth_header):
     """Can retrieve a specific faculty member by ID."""
-    headers = _auth_header(client)
+    headers = auth_header("fac_admin@school.ph", "facpass123", role="admin", tenant_id="test-tenant")
     create_resp = client.post("/api/v1/faculty", json={
         "name": "Ana Lim",
         "department": "Language",
@@ -69,9 +52,9 @@ def test_get_faculty_by_id(client):
     assert resp.json()["name"] == "Ana Lim"
 
 
-def test_delete_faculty(client):
+def test_delete_faculty(client, auth_header):
     """Admin can delete a faculty member."""
-    headers = _auth_header(client)
+    headers = auth_header("fac_admin@school.ph", "facpass123", role="admin", tenant_id="test-tenant")
     create_resp = client.post("/api/v1/faculty", json={
         "name": "Delete Me",
         "department": "General",
@@ -87,9 +70,9 @@ def test_delete_faculty(client):
     assert get_resp.status_code == 404
 
 
-def test_create_faculty_invalid_mask(client):
+def test_create_faculty_invalid_mask(client, auth_header):
     """Creating faculty with invalid mask raises an error."""
-    headers = _auth_header(client)
+    headers = auth_header("fac_admin@school.ph", "facpass123", role="admin", tenant_id="test-tenant")
     resp = client.post("/api/v1/faculty", json={
         "name": "Bad Mask",
         "department": "General",

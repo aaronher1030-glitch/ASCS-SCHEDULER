@@ -32,7 +32,7 @@ def require_tenant_access(
 ) -> str:
     """Dependency enforcing tenant isolation."""
     effective_tenant = tenant_id if tenant_id is not None else user.tenant_id
-    if user.tenant_id != "admin" and user.tenant_id != effective_tenant and effective_tenant != "default-tenant":
+    if user.tenant_id != "admin" and effective_tenant != user.tenant_id:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Tenant access mismatch",

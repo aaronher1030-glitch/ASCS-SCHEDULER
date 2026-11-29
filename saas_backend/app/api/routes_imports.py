@@ -7,8 +7,11 @@ import csv
 import io
 from typing import List
 
-from fastapi import APIRouter, File, HTTPException, Query, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from pydantic import BaseModel
+
+from app.core.auth import require_roles, require_tenant_access
+from app.models.entities import User
 
 router = APIRouter()
 
@@ -60,7 +63,10 @@ def _validate_csv(content: bytes, required_cols: set) -> ImportResult:
 
 # ── Routes ────────────────────────────────────────────────────────────────────
 @router.post("/imports/faculty", response_model=ImportResult)
-async def import_faculty_csv(file: UploadFile = File(...)):
+async def import_faculty_csv(file: UploadFile = File(...),
+    _: User = Depends(require_roles("admin", "scheduler", "registrar")),
+    tenant_id: str = Depends(require_tenant_access),
+):
     """
     Validate a faculty CSV file.
     Required columns: name, department, employment_type
@@ -70,7 +76,10 @@ async def import_faculty_csv(file: UploadFile = File(...)):
 
 
 @router.post("/imports/rooms", response_model=ImportResult)
-async def import_rooms_csv(file: UploadFile = File(...)):
+async def import_rooms_csv(file: UploadFile = File(...),
+    _: User = Depends(require_roles("admin", "scheduler", "registrar")),
+    tenant_id: str = Depends(require_tenant_access),
+):
     """
     Validate a rooms CSV file.
     Required columns: room_number, capacity, floor
@@ -80,7 +89,10 @@ async def import_rooms_csv(file: UploadFile = File(...)):
 
 
 @router.post("/imports/subjects", response_model=ImportResult)
-async def import_subjects_csv(file: UploadFile = File(...)):
+async def import_subjects_csv(file: UploadFile = File(...),
+    _: User = Depends(require_roles("admin", "scheduler", "registrar")),
+    tenant_id: str = Depends(require_tenant_access),
+):
     """
     Validate a subjects CSV file.
     Required columns: code, title, units, year_level, required_hours_per_week
@@ -93,6 +105,8 @@ async def import_subjects_csv(file: UploadFile = File(...)):
 async def import_generic_csv(
     file: UploadFile = File(...),
     resource_type: str = Query("faculty", enum=["faculty", "rooms", "subjects"]),
+    _: User = Depends(require_roles("admin", "scheduler", "registrar")),
+    tenant_id: str = Depends(require_tenant_access),
 ):
     """
     Generic CSV import endpoint. Specify resource_type to determine validation rules.

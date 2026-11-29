@@ -9,6 +9,8 @@ from typing import Optional
 
 from jose import JWTError, jwt
 
+from app.core.config import get_secret_key
+
 try:
     import bcrypt
     _HAS_BCRYPT = True
@@ -16,7 +18,7 @@ except ImportError:
     _HAS_BCRYPT = False
 
 # ── Config ────────────────────────────────────────────────────────────────────
-SECRET_KEY: str = os.getenv("SECRET_KEY", "changeme-in-production-use-a-long-random-string")
+SECRET_KEY: str = get_secret_key()
 ALGORITHM: str = "HS256"
 ACCESS_TOKEN_EXPIRE_MINUTES: int = int(os.getenv("ACCESS_TOKEN_EXPIRE_MINUTES", "480"))  # 8 hours
 

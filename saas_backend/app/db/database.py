@@ -7,13 +7,18 @@ Override with DATABASE_URL env var for PostgreSQL in production.
 """
 
 import os
+from pathlib import Path
 from sqlalchemy import create_engine
 from sqlalchemy.orm import declarative_base, sessionmaker
 
-DATABASE_URL: str = os.getenv(
-    "DATABASE_URL",
-    "sqlite:///./scas.db",
-)
+def _default_sqlite_url() -> str:
+    data_dir = os.getenv("SCAS_DATA_DIR")
+    if data_dir:
+        Path(data_dir).mkdir(parents=True, exist_ok=True)
+        return f"sqlite:///{Path(data_dir) / 'scas.db'}"
+    return "sqlite:///./scas.db"
+
+DATABASE_URL: str = os.getenv("DATABASE_URL") or os.getenv("SCAS_DATABASE_URL") or _default_sqlite_url()
 
 # connect_args is only needed for SQLite (check_same_thread=False)
 connect_args = {"check_same_thread": False} if DATABASE_URL.startswith("sqlite") else {}

@@ -10,8 +10,9 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
+from app.core.auth import require_roles, require_tenant_access
 from app.db.database import get_db
-from app.models.entities import ConflictLog
+from app.models.entities import ConflictLog, User
 
 router = APIRouter()
 
@@ -40,7 +41,8 @@ class ResolveRequest(BaseModel):
 # ── Routes ────────────────────────────────────────────────────────────────────
 @router.get("/conflicts", response_model=List[ConflictOut])
 def list_conflicts(
-    tenant_id: str = Query("default-tenant"),
+    _: User = Depends(require_roles("admin", "scheduler", "registrar", "viewer")),
+    tenant_id: str = Depends(require_tenant_access),
     severity: Optional[str] = Query(None),
     is_resolved: Optional[bool] = Query(None),
     db: Session = Depends(get_db),
@@ -58,10 +60,16 @@ def list_conflicts(
 def resolve_conflict(
     conflict_id: int,
     payload: ResolveRequest,
+    _: User = Depends(require_roles("admin", "scheduler")),
+    tenant_id: str = Depends(require_tenant_access),
     db: Session = Depends(get_db),
 ):
     """Mark a conflict log as resolved."""
-    conflict = db.query(ConflictLog).filter(ConflictLog.id == conflict_id).first()
+    conflict = (
+        db.query(ConflictLog)
+        .filter(ConflictLog.id == conflict_id, ConflictLog.tenant_id == tenant_id)
+        .first()
+    )
     if not conflict:
         raise HTTPException(status_code=404, detail="Conflict not found")
     conflict.is_resolved = True
@@ -73,9 +81,18 @@ def resolve_conflict(
 
 
 @router.delete("/conflicts/{conflict_id}", status_code=204)
-def delete_conflict(conflict_id: int, db: Session = Depends(get_db)):
+def delete_conflict(
+    conflict_id: int,
+    _: User = Depends(require_roles("admin", "scheduler")),
+    tenant_id: str = Depends(require_tenant_access),
+    db: Session = Depends(get_db),
+):
     """Delete a conflict log entry."""
-    conflict = db.query(ConflictLog).filter(ConflictLog.id == conflict_id).first()
+    conflict = (
+        db.query(ConflictLog)
+        .filter(ConflictLog.id == conflict_id, ConflictLog.tenant_id == tenant_id)
+        .first()
+    )
     if not conflict:
         raise HTTPException(status_code=404, detail="Conflict not found")
     db.delete(conflict)

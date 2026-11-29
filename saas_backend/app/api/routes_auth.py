@@ -11,6 +11,7 @@ from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
+from app.core.config import registration_enabled
 from app.core.security import (
     create_access_token,
     decode_access_token,
@@ -29,8 +30,6 @@ oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/v1/auth/token")
 class RegisterRequest(BaseModel):
     username: str
     password: str
-    role: str = "viewer"
-    tenant_id: str = "default-tenant"
 
 
 class TokenResponse(BaseModel):
@@ -38,6 +37,7 @@ class TokenResponse(BaseModel):
     token_type: str = "bearer"
     role: str
     username: str
+    tenant_id: str
 
 
 class UserMeResponse(BaseModel):
@@ -72,15 +72,18 @@ def get_current_user(
 # ── Routes ────────────────────────────────────────────────────────────────────
 @router.post("/auth/register", status_code=status.HTTP_201_CREATED)
 def register(payload: RegisterRequest, db: Session = Depends(get_db)):
-    """Register a new user account."""
+    """Register a viewer account when registration is explicitly enabled."""
+    if not registration_enabled():
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Registration is disabled.")
+
     existing = db.query(User).filter(User.username == payload.username).first()
     if existing:
         raise HTTPException(status_code=400, detail="Username already registered")
     user = User(
         username=payload.username,
         hashed_password=hash_password(payload.password),
-        role=payload.role,
-        tenant_id=payload.tenant_id,
+        role="viewer",
+        tenant_id="default-tenant",
     )
     db.add(user)
     db.commit()
@@ -111,6 +114,7 @@ def login(
         access_token=token,
         role=user.role,
         username=user.username,
+        tenant_id=user.tenant_id,
     )
 
 

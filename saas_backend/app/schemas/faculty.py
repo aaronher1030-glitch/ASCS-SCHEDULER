@@ -15,6 +15,10 @@ class FacultyBase(BaseModel):
         min_length=40,
         max_length=40,
     )
+    # Subjects this teacher is qualified to teach (matched by title or code).
+    subject_specializations: list[str] = Field(default_factory=list)
+    # DO 005 s.2024: 6 teaching periods/day => 30/week.
+    max_weekly_periods: int = Field(default=30, ge=1, le=60)
 
 
 class FacultyCreateRequest(FacultyBase):
@@ -28,6 +32,8 @@ class FacultyUpdateRequest(BaseModel):
     binary_availability_mask: list[bool] | None = Field(
         default=None, min_length=40, max_length=40
     )
+    subject_specializations: list[str] | None = None
+    max_weekly_periods: int | None = Field(default=None, ge=1, le=60)
 
 
 class FacultyResponse(FacultyBase):

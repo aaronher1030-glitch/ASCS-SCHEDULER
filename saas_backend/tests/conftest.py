@@ -14,8 +14,10 @@ from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
+from app.core.security import hash_password
 from app.db.database import Base, get_db
 from app.main import app
+from app.models.entities import User
 
 # ── In-memory SQLite for testing ──────────────────────────────────────────────
 TEST_DATABASE_URL = "sqlite:///./test_scas.db"
@@ -45,6 +47,37 @@ def db_session():
     session.close()
     transaction.rollback()
     connection.close()
+
+
+@pytest.fixture()
+def user_factory(db_session):
+    def create(username: str, password: str, role: str = "viewer", tenant_id: str = "default-tenant"):
+        user = User(
+            username=username,
+            hashed_password=hash_password(password),
+            role=role,
+            tenant_id=tenant_id,
+        )
+        db_session.add(user)
+        db_session.commit()
+        db_session.refresh(user)
+        return user
+
+    return create
+
+
+@pytest.fixture()
+def auth_header(client, user_factory):
+    def create(username: str, password: str, role: str = "viewer", tenant_id: str = "default-tenant"):
+        user_factory(username, password, role=role, tenant_id=tenant_id)
+        response = client.post("/api/v1/auth/token", data={
+            "username": username,
+            "password": password,
+        })
+        assert response.status_code == 200
+        return {"Authorization": f"Bearer {response.json()['access_token']}"}
+
+    return create
 
 
 @pytest.fixture()
