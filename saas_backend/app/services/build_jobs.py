@@ -7,7 +7,16 @@ import time
 from uuid import uuid4
 
 from app.db.database import SessionLocal
-from app.models.entities import BuildJob, ScheduleVersion
+from app.models.entities import (
+    BuildJob,
+    ConflictLog,
+    Faculty,
+    Room,
+    ScheduleEntry,
+    ScheduleVersion,
+    Section,
+    Subject,
+)
 from app.schemas.build_jobs import (
     BuildArtifact,
     BuildConflict,
@@ -16,7 +25,53 @@ from app.schemas.build_jobs import (
     BuildStatus,
     ScheduledClass,
 )
-from app.services.scheduler_core import assign_rooms, build_and_solve, verify_room_conflicts
+from app.services.ai_interpreter import interpret_schedule_request
+from app.services.curriculum_verifier import verify_schedule
+from app.services.scheduler_core import (
+    assign_rooms,
+    build_and_solve,
+    compute_teacher_loads,
+    verify_availability,
+    verify_room_conflicts,
+)
+from app.services.teacher_allocator import (
+    SectionSpec,
+    SubjectSpec,
+    TeacherSpec,
+    allocate_teachers,
+    summarize_allocation,
+)
+
+
+def verify_build_output(
+    schedule: list[tuple[int, str, int, int]],
+    section_ids: list[int],
+    lesson_frequency: dict[str, int],
+    section_subjects: dict[int, list[str]],
+    teachers: list[TeacherSpec],
+    section_teacher: dict[tuple[int, str], str],
+) -> dict:
+    section_requirements = {
+        section_id: {
+            title: lesson_frequency[title]
+            for title in section_subjects[section_id]
+        }
+        for section_id in section_ids
+    }
+    return verify_schedule(
+        schedule=schedule,
+        sections=section_ids,
+        teacher_assignments={
+            teacher.name: teacher.specializations
+            for teacher in teachers
+        },
+        section_teacher=section_teacher,
+        section_requirements=section_requirements,
+        teacher_max_weekly={
+            teacher.name: teacher.max_weekly_periods
+            for teacher in teachers
+        },
+    )
 
 
 class BuildJobService:
@@ -74,7 +129,7 @@ class BuildJobService:
         job = self.get_job(job_id)
         if not job:
             raise KeyError("Build job not found.")
-        if job.status != BuildStatus.succeeded:
+        if job.status not in (BuildStatus.succeeded, BuildStatus.published):
             raise ValueError("Only succeeded jobs can be published.")
         with SessionLocal() as db:
             db_job = db.query(BuildJob).filter(BuildJob.id == job_id).first()
@@ -84,14 +139,16 @@ class BuildJobService:
             existing_versions = (
                 db.query(ScheduleVersion).filter(ScheduleVersion.job_id == job_id).count()
             )
-            db.add(ScheduleVersion(
-                job_id=job_id,
-                tenant_id=db_job.tenant_id,
-                school_id=db_job.school_id,
-                version_no=existing_versions + 1,
-                status="published",
-                snapshot=db_job.artifact or {},
-            ))
+            db.add(
+                ScheduleVersion(
+                    job_id=job_id,
+                    tenant_id=db_job.tenant_id,
+                    school_id=db_job.school_id,
+                    version_no=existing_versions + 1,
+                    status="published",
+                    snapshot=db_job.artifact or {},
+                )
+            )
             db.commit()
             db.refresh(db_job)
             return self._to_schema(db_job)
@@ -111,9 +168,8 @@ class BuildJobService:
 
     def resolve_conflict(self, job_id: str, conflict_index: int) -> "BuildJobResponse":
         """
-        DEPRECATED: Conflict resolution now goes through the ConflictLog table.
+        DEPRECATED: conflict resolution goes through the ConflictLog table.
         See routes_conflict_logs.py and routes_conflicts.py.
-        This method is kept as a stub for backward compat but does nothing.
         """
         raise ValueError(
             "Conflict resolution has been migrated to the ConflictLog system. "
@@ -125,79 +181,196 @@ class BuildJobService:
     # ──────────────────────────────────────────────────────────
 
     def _run_job(self, job_id: str, payload: BuildJobCreateRequest) -> None:
-        self._update_job(job_id, status=BuildStatus.running.value, progress=20)
+        self._update_job(job_id, status=BuildStatus.running.value, progress=10)
         try:
-            sections        = [section.id for section in payload.sections]
-            subjects        = [subject.name for subject in payload.subjects]
-            lesson_frequency = {subject.name: subject.freq for subject in payload.subjects}
-            days            = list(range(payload.days_per_week))
-            periods         = list(range(1, payload.periods_per_day + 1))
+            sections = [
+                SectionSpec(
+                    id=section.id,
+                    name=section.name,
+                    grade_level=section.grade_level,
+                    program=section.program,
+                    specialization=section.specialization,
+                    home_room_id=section.home_room_id,
+                )
+                for section in payload.sections
+            ]
+            subjects = [
+                SubjectSpec(
+                    title=subject.name,
+                    freq=subject.freq,
+                    subject_type=subject.subject_type,
+                    program=subject.program,
+                )
+                for subject in payload.subjects
+            ]
+            teachers = [
+                TeacherSpec(
+                    name=teacher.name,
+                    specializations=list(teacher.subjects),
+                    max_weekly_periods=teacher.max_weekly_periods,
+                    availability=list(teacher.availability) if teacher.availability else None,
+                )
+                for teacher in payload.teachers
+            ]
 
-            # Build teacher assignments dict
-            teacher_assignments: dict[str, list[str]] | None = None
-            teacher_availability: dict[str, list[bool]] | None = None
-            if payload.constraints.prevent_teacher_double_booking and payload.teachers:
-                teacher_assignments = {
-                    t.name: t.subjects for t in payload.teachers if t.subjects
-                }
-                # Read availability masks if provided on the teacher payload
-                availability_masks = {
-                    t.name: getattr(t, "availability", [True] * 40)
-                    for t in payload.teachers
-                }
-                if any(availability_masks.values()):
-                    teacher_availability = availability_masks
+            days_per_week = payload.days_per_week
+            periods_per_day = payload.periods_per_day
+            constraints = payload.constraints.model_dump()
+            ai_interpretation = None
 
-            self._update_job(job_id, progress=35)
+            # ── AI-assisted interpretation of a free-text request ────────────
+            if payload.natural_language_request:
+                ai_interpretation = interpret_schedule_request(
+                    payload.natural_language_request,
+                    {
+                        "grade_levels": sorted({s.grade_level for s in sections}),
+                        "programs": sorted({s.program for s in sections}),
+                    },
+                )
+                for key, value in ai_interpretation["constraints"].items():
+                    constraints[key] = value
+                if ai_interpretation.get("days_per_week"):
+                    days_per_week = ai_interpretation["days_per_week"]
+                if ai_interpretation.get("periods_per_day"):
+                    periods_per_day = ai_interpretation["periods_per_day"]
+                if ai_interpretation.get("lunch_period"):
+                    constraints["lunch_period"] = ai_interpretation["lunch_period"]
 
-            # ── Call updated solver (returns SolveResult) ────────────────
+            self._update_job(job_id, progress=25)
+
+            # ── Teacher allocation (per section, not global) ─────────────────
+            allocation = allocate_teachers(sections, subjects, teachers)
+            section_teacher = allocation.assignments
+            self._update_job(job_id, progress=40)
+
+            # ── Solve ────────────────────────────────────────────────────────
+            lesson_frequency: dict[str, int] = {}
+            for subject in subjects:
+                lesson_frequency.setdefault(subject.title, subject.freq)
+            solver_subjects = sorted(lesson_frequency)
+
+            def _applies(subject: SubjectSpec, section: SectionSpec) -> bool:
+                if subject.grade_level and subject.grade_level != section.grade_level:
+                    return False
+                return subject.program in (None, section.program)
+
+            section_subjects = {
+                section.id: sorted(
+                    {
+                        subject.title
+                        for subject in subjects
+                        if _applies(subject, section)
+                    }
+                )
+                for section in sections
+            }
+
             result = build_and_solve(
-                sections=sections,
-                subjects=subjects,
+                sections=[section.id for section in sections],
+                subjects=solver_subjects,
                 lesson_frequency=lesson_frequency,
-                days=days,
-                periods=periods,
-                teacher_assignments=teacher_assignments,
-                teacher_availability=teacher_availability,
-                no_consec_major=payload.constraints.no_consec_major,
-                protect_lunch=payload.constraints.protect_lunch,
-                seed=42,
+                days=list(range(days_per_week)),
+                periods=list(range(1, periods_per_day + 1)),
+                teacher_assignments={t.name: t.specializations for t in teachers},
+                teacher_availability={
+                    t.name: (t.availability or [True] * 40) for t in teachers
+                },
+                section_teacher=section_teacher if constraints["prevent_teacher_double_booking"] else {},
+                section_subjects=section_subjects,
+                no_consec_major=constraints["no_consec_major"],
+                protect_lunch=constraints["protect_lunch"],
+                lunch_period=constraints.get("lunch_period", 5),
+                enforce_teacher_daily_cap=constraints["prevent_teacher_double_booking"],
+                seed=payload.seed if payload.seed is not None else 42,
+                max_time_in_seconds=60,
             )
 
             self._update_job(job_id, progress=70)
 
-            # ── Room assignment ──────────────────────────────────────────
+            # ── Rooms ────────────────────────────────────────────────────────
             rooms: dict[tuple[int, str], int] = {}
-            if payload.constraints.unique_rooms and result.schedule:
-                rooms = assign_rooms(result.schedule, max_rooms=payload.max_rooms)
+            if constraints["unique_rooms"] and result.schedule:
+                rooms = assign_rooms(
+                    result.schedule,
+                    max_rooms=payload.max_rooms,
+                    section_home_rooms={
+                        section.id: section.home_room_id
+                        for section in sections
+                        if section.home_room_id
+                    },
+                )
 
             self._update_job(job_id, progress=85)
 
-            # ── Conflict verification ────────────────────────────────────
+            # ── Verification ─────────────────────────────────────────────────
             room_conflicts = verify_room_conflicts(result.schedule, rooms)
+            availability_violations = verify_availability(
+                result.schedule,
+                section_teacher,
+                {t.name: (t.availability or [True] * 40) for t in teachers},
+            )
+            loads = compute_teacher_loads(result.schedule, section_teacher)
+            compliance = verify_build_output(
+                schedule=result.schedule,
+                section_ids=[section.id for section in sections],
+                lesson_frequency=lesson_frequency,
+                section_subjects=section_subjects,
+                teachers=teachers,
+                section_teacher=section_teacher,
+            )
+
             conflicts: list[BuildConflict] = [
                 BuildConflict(
                     code="ROOM_CONFLICT",
-                    message=msg,
-                    suggested_action="Run conflict center auto-resolve or manually swap room.",
+                    message=message,
+                    suggested_action="Run the conflict center auto-resolve or swap the room manually.",
                 )
-                for msg in room_conflicts
+                for message in room_conflicts
             ]
+            for message in availability_violations:
+                conflicts.append(
+                    BuildConflict(
+                        code="AVAILABILITY",
+                        message=message,
+                        suggested_action="Move the class to a slot inside the teacher's availability mask.",
+                    )
+                )
+            for message in compliance["violations"]:
+                conflicts.append(
+                    BuildConflict(
+                        code="DEPED_COMPLIANCE",
+                        message=message,
+                        severity="error",
+                        suggested_action="Correct the schedule before publishing it.",
+                    )
+                )
+            for _section_id, subject_name, _req in result.unassigned:
+                conflicts.append(
+                    BuildConflict(
+                        code="UNASSIGNED_SUBJECT",
+                        message=(
+                            f"Subject '{subject_name}' could not be scheduled automatically. "
+                            "Use Manual Override to place it."
+                        ),
+                        suggested_action="Open the Manual Override panel and assign a slot manually.",
+                    )
+                )
 
-            # Flag unassigned subjects from partial solve
-            for _sec_id, subject_name, _req in result.unassigned:
-                conflicts.append(BuildConflict(
-                    code="UNASSIGNED_SUBJECT",
-                    message=(
-                        f"Subject '{subject_name}' could not be scheduled automatically. "
-                        "Use Manual Override to place it."
-                    ),
-                    suggested_action="Open the Manual Override panel and assign a slot manually.",
-                ))
+            required_periods = sum(
+                lesson_frequency.get(title, 0)
+                for section in sections
+                for title in section_subjects[section.id]
+            )
+            completion = (
+                round(100.0 * len(result.schedule) / required_periods, 2)
+                if required_periods
+                else 0.0
+            )
 
             artifact = BuildArtifact(
                 total_classes=len(result.schedule),
                 solve_seconds=result.elapsed,
+                status_label=result.status_label,
                 scheduled_classes=[
                     ScheduledClass(
                         section_id=section_id,
@@ -205,30 +378,39 @@ class BuildJobService:
                         day=day,
                         period=period,
                         room=rooms.get((section_id, subject)),
+                        teacher=section_teacher.get((section_id, subject)),
                     )
                     for section_id, subject, day, period in result.schedule
                 ],
                 conflicts=conflicts,
+                unassigned=[
+                    {"section_id": sid, "subject": subject, "required_freq": req}
+                    for sid, subject, req in result.unassigned
+                ],
+                metrics={
+                    "completion_pct": completion,
+                    "required_class_periods": required_periods,
+                    "room_conflict_count": len(room_conflicts),
+                    "availability_violation_count": len(availability_violations),
+                    "deped_compliance": compliance,
+                    "teacher_loads": loads,
+                    "max_teacher_weekly_load": max(
+                        (load["weekly_periods"] for load in loads.values()), default=0
+                    ),
+                    "max_teacher_daily_load": max(
+                        (load["max_daily_periods"] for load in loads.values()), default=0
+                    ),
+                },
+                allocation=summarize_allocation(allocation),
+                ai_interpretation=ai_interpretation,
             )
 
-            # ── Persist conflicts into the unified ConflictLog table ─────
-            from app.models.entities import ConflictLog
-            with SessionLocal() as log_db:
-                for c in conflicts:
-                    log_db.add(ConflictLog(
-                        conflict_type=c.code,
-                        severity="error" if c.code == "ROOM_CONFLICT" else "warning",
-                        message=c.message,
-                        affected_entries=[],
-                        tenant_id=payload.tenant_id,
-                    ))
-                if conflicts:
-                    log_db.commit()
+            self._persist_entries(job_id, payload, artifact)
+            self._persist_conflicts(payload.tenant_id, conflicts)
 
-            status = BuildStatus.succeeded.value
             self._update_job(
                 job_id,
-                status=status,
+                status=BuildStatus.succeeded.value,
                 artifact=artifact.model_dump(),
                 error=None,
                 progress=100,
@@ -241,6 +423,92 @@ class BuildJobService:
                 error=str(exc),
                 progress=100,
             )
+
+    # ──────────────────────────────────────────────────────────
+    #  PERSISTENCE
+    # ──────────────────────────────────────────────────────────
+
+    def _persist_entries(
+        self,
+        job_id: str,
+        payload: BuildJobCreateRequest,
+        artifact: BuildArtifact,
+    ) -> None:
+        """Store generated classes as pending entries so finalize/SF-7 work."""
+        with SessionLocal() as db:
+            db.query(ScheduleEntry).filter(
+                ScheduleEntry.tenant_id == payload.tenant_id,
+                ScheduleEntry.job_id == job_id,
+            ).delete(synchronize_session=False)
+
+            subject_rows = {
+                row.title: row
+                for row in db.query(Subject)
+                .filter(Subject.tenant_id == payload.tenant_id)
+                .all()
+            }
+            faculty_rows = {
+                row.name: row
+                for row in db.query(Faculty)
+                .filter(Faculty.tenant_id == payload.tenant_id)
+                .all()
+            }
+            room_ids = {
+                row.id
+                for row in db.query(Room)
+                .filter(Room.tenant_id == payload.tenant_id)
+                .all()
+            }
+            section_grade = {section.id: section.grade_level for section in payload.sections}
+            section_name = {section.id: section.name for section in payload.sections}
+
+            for item in artifact.scheduled_classes:
+                subject = subject_rows.get(item.subject)
+                if subject is None:
+                    # Create the subject so the entry is never lost.
+                    subject = Subject(
+                        code=item.subject[:10].upper().replace(" ", "_"),
+                        title=item.subject,
+                        units=1,
+                        year_level=section_grade.get(item.section_id, "Grade 7"),
+                        required_hours_per_week=1,
+                        tenant_id=payload.tenant_id,
+                    )
+                    db.add(subject)
+                    db.flush()
+                    subject_rows[item.subject] = subject
+
+                faculty = faculty_rows.get(item.teacher) if item.teacher else None
+                db.add(
+                    ScheduleEntry(
+                        subject_id=subject.id,
+                        faculty_id=faculty.id if faculty else None,
+                        room_id=item.room if item.room in room_ids else None,
+                        section_name=section_name.get(item.section_id, str(item.section_id)),
+                        day_of_week=item.day,
+                        time_slot=item.period,
+                        status="pending",
+                        job_id=job_id,
+                        tenant_id=payload.tenant_id,
+                    )
+                )
+            db.commit()
+
+    def _persist_conflicts(self, tenant_id: str, conflicts: list[BuildConflict]) -> None:
+        if not conflicts:
+            return
+        with SessionLocal() as db:
+            for conflict in conflicts:
+                db.add(
+                    ConflictLog(
+                        conflict_type=conflict.code,
+                        severity="error" if conflict.severity == "error" else "warning",
+                        message=conflict.message,
+                        affected_entries=[],
+                        tenant_id=tenant_id,
+                    )
+                )
+            db.commit()
 
     # ──────────────────────────────────────────────────────────
     #  HELPERS

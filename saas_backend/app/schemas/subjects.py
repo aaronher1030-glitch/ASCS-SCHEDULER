@@ -19,6 +19,8 @@ class SubjectBase(BaseModel):
     units: int = Field(default=1, ge=1, le=8)
     year_level: str = Field(default="Grade 7", max_length=20)
     required_hours_per_week: int = Field(default=5, ge=1, le=30)
+    subject_type: str = Field(default="core", pattern="^(core|specialized)$")
+    program: str | None = Field(default=None, max_length=40)
 
 
 class SubjectCreateRequest(SubjectBase):
@@ -31,6 +33,8 @@ class SubjectUpdateRequest(BaseModel):
     units: int | None = Field(default=None, ge=1, le=8)
     year_level: str | None = Field(default=None, max_length=20)
     required_hours_per_week: int | None = Field(default=None, ge=1, le=30)
+    subject_type: str | None = Field(default=None, pattern="^(core|specialized)$")
+    program: str | None = Field(default=None, max_length=40)
 
 
 class SubjectResponse(SubjectBase):

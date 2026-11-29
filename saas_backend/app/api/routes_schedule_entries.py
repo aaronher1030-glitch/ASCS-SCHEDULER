@@ -15,6 +15,7 @@ from app.schemas.schedule_entries import (
     ScheduleEntryCreateRequest,
     ScheduleEntryResponse,
     ScheduleEntryUpdateRequest,
+    SwapEntriesRequest,
 )
 
 router = APIRouter(prefix="/schedule-entries", tags=["schedule-entries"])
@@ -163,6 +164,37 @@ def bulk_create_entries(
         inserted += 1
     db.commit()
     return {"inserted": inserted}
+
+
+@router.post("/swap", response_model=dict[str, str])
+def swap_entries(
+    payload: SwapEntriesRequest,
+    db: Session = Depends(get_db),
+    _: User = Depends(require_roles("admin", "scheduler")),
+    tenant_id: str = Depends(require_tenant_access),
+) -> dict[str, str]:
+    """Atomically swap the day_of_week and time_slot between two schedule entries."""
+    entry_a = _get_or_404(payload.entry_id_a, tenant_id, db)
+    entry_b = _get_or_404(payload.entry_id_b, tenant_id, db)
+
+    # Swap time slots
+    entry_a.day_of_week, entry_b.day_of_week = entry_b.day_of_week, entry_a.day_of_week
+    entry_a.time_slot, entry_b.time_slot = entry_b.time_slot, entry_a.time_slot
+
+    db.commit()
+    return {"message": f"Swapped entry {entry_a.id} and entry {entry_b.id}."}
+
+
+@router.delete("/clear-all", status_code=200)
+def clear_all_entries(
+    db: Session = Depends(get_db),
+    _: User = Depends(require_roles("admin", "scheduler")),
+    tenant_id: str = Depends(require_tenant_access),
+) -> dict[str, int]:
+    """Delete all schedule entries for this tenant."""
+    deleted = db.query(ScheduleEntry).filter(ScheduleEntry.tenant_id == tenant_id).delete()
+    db.commit()
+    return {"deleted": deleted}
 
 
 @router.get("/{entry_id}", response_model=ScheduleEntryResponse)
