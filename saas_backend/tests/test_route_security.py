@@ -1,6 +1,31 @@
+import subprocess
+import sys
+
 import pytest
 
 from app.models.entities import ConflictLog
+
+
+def test_import_routes_support_strict_fastapi_query_signature():
+    script = """
+import fastapi
+
+query = fastapi.Query
+
+def strict_query(default=None):
+    return query(default)
+
+fastapi.Query = strict_query
+import app.api.routes_imports
+"""
+    result = subprocess.run(
+        [sys.executable, "-c", script],
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+
+    assert result.returncode == 0, result.stderr
 
 
 @pytest.mark.parametrize(
