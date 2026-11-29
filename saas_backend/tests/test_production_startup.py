@@ -134,3 +134,16 @@ def test_explicit_database_drivers_and_sqlite_urls_are_preserved():
 
     assert normalize_database_url(explicit) == explicit
     assert normalize_database_url(sqlite) == sqlite
+
+
+def test_requirements_include_the_pdf_parser_dependency():
+    backend_root = Path(__file__).resolve().parents[1]
+
+    for filename in ("requirements.txt", "requirements-prod.txt"):
+        requirements = (backend_root / filename).read_text(encoding="utf-8").splitlines()
+        packages = {
+            line.strip().split("[", 1)[0].split("=", 1)[0].lower()
+            for line in requirements
+            if line.strip() and not line.lstrip().startswith("#")
+        }
+        assert "pypdf" in packages, filename
