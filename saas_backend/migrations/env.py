@@ -13,7 +13,7 @@ from sqlalchemy import engine_from_config, pool
 import sys
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
-from app.db.database import Base  # noqa: E402
+from app.db.database import Base, normalize_database_url  # noqa: E402
 import app.models.entities  # noqa: F401, E402 — registers all ORM models with Base
 
 # ── Alembic Config object ─────────────────────────────────────────────────────
@@ -22,7 +22,7 @@ config = context.config
 # Override sqlalchemy.url from DATABASE_URL env var if provided
 database_url = os.getenv("DATABASE_URL")
 if database_url:
-    config.set_main_option("sqlalchemy.url", database_url)
+    config.set_main_option("sqlalchemy.url", normalize_database_url(database_url))
 
 # Set up logging from alembic.ini
 if config.config_file_name is not None:
