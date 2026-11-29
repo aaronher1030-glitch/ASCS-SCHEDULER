@@ -7,6 +7,7 @@ from alembic import command
 from alembic.config import Config
 from alembic.script import ScriptDirectory
 from sqlalchemy import create_engine, inspect
+from sqlalchemy.engine import make_url
 
 from scripts import start_production
 
@@ -113,3 +114,23 @@ def test_fresh_database_migrations_create_runtime_schema(tmp_path, monkeypatch):
             column["name"] for column in inspector.get_columns(table_name)
         }
         assert migrated_columns == set(table.columns.keys()), table_name
+
+
+def test_plain_postgres_urls_select_the_installed_psycopg2_driver():
+    from app.db.database import normalize_database_url
+
+    for scheme in ("postgres://", "postgresql://"):
+        normalized = normalize_database_url(
+            f"{scheme}user:password@db.example/school?sslmode=require"
+        )
+        assert make_url(normalized).drivername == "postgresql+psycopg2"
+
+
+def test_explicit_database_drivers_and_sqlite_urls_are_preserved():
+    from app.db.database import normalize_database_url
+
+    explicit = "postgresql+psycopg://user:password@db.example/school"
+    sqlite = "sqlite:///./scas.db"
+
+    assert normalize_database_url(explicit) == explicit
+    assert normalize_database_url(sqlite) == sqlite

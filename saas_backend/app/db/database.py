@@ -18,7 +18,17 @@ def _default_sqlite_url() -> str:
         return f"sqlite:///{Path(data_dir) / 'scas.db'}"
     return "sqlite:///./scas.db"
 
-DATABASE_URL: str = os.getenv("DATABASE_URL") or os.getenv("SCAS_DATABASE_URL") or _default_sqlite_url()
+def normalize_database_url(url: str) -> str:
+    if url.startswith("postgres://"):
+        return "postgresql+psycopg2://" + url[len("postgres://"):]
+    if url.startswith("postgresql://"):
+        return "postgresql+psycopg2://" + url[len("postgresql://"):]
+    return url
+
+
+DATABASE_URL: str = normalize_database_url(
+    os.getenv("DATABASE_URL") or os.getenv("SCAS_DATABASE_URL") or _default_sqlite_url()
+)
 
 # connect_args is only needed for SQLite (check_same_thread=False)
 connect_args = {"check_same_thread": False} if DATABASE_URL.startswith("sqlite") else {}
