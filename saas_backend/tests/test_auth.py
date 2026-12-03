@@ -135,3 +135,38 @@ def test_default_tenant_bypass_is_removed(client, user_factory):
         headers={"Authorization": f"Bearer {token}"},
     )
     assert response.status_code == 403
+
+
+def test_demo_auth_accepts_any_credentials(client, monkeypatch):
+    """Demo mode signs in an unknown account with any username/password."""
+    monkeypatch.setenv("DEMO_AUTH", "true")
+    response = client.post("/api/v1/auth/token", data={
+        "username": "anyone@example.com",
+        "password": "not-a-real-password",
+    })
+    assert response.status_code == 200
+    data = response.json()
+    assert data["username"] == "anyone@example.com"
+    assert data["role"] == "admin"
+    assert data["access_token"]
+
+    me = client.get(
+        "/api/v1/auth/me",
+        headers={"Authorization": f"Bearer {data['access_token']}"},
+    )
+    assert me.status_code == 200
+
+
+def test_demo_auth_ignores_wrong_password_for_existing_user(client, user_factory, monkeypatch):
+    """Demo mode lets an existing account in even with a wrong password."""
+    monkeypatch.setenv("DEMO_AUTH", "true")
+    user_factory("existing@school.ph", "right-password", role="viewer", tenant_id="tenant-a")
+
+    response = client.post("/api/v1/auth/token", data={
+        "username": "existing@school.ph",
+        "password": "wrong-password",
+    })
+    assert response.status_code == 200
+    data = response.json()
+    assert data["role"] == "viewer"
+    assert data["tenant_id"] == "tenant-a"

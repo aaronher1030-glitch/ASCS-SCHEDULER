@@ -11,7 +11,7 @@ from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
-from app.core.config import registration_enabled
+from app.core.config import demo_auth_enabled, demo_auth_tenant_id, registration_enabled
 from app.core.security import (
     create_access_token,
     decode_access_token,
@@ -96,16 +96,45 @@ def login(
     form_data: OAuth2PasswordRequestForm = Depends(),
     db: Session = Depends(get_db),
 ):
-    """Login with username + password; returns a JWT bearer token."""
-    user = db.query(User).filter(User.username == form_data.username).first()
-    if not user or not verify_password(form_data.password, user.hashed_password):
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Incorrect username or password",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
-    if not user.is_active:
-        raise HTTPException(status_code=400, detail="Account is disabled")
+    """Login with username + password; returns a JWT bearer token.
+
+    Demo mode (``DEMO_AUTH``, on by default) accepts any credentials. The
+    account is auto-created on first use so the rest of the API keeps a real
+    tenant/user to work with. Set ``DEMO_AUTH=false`` for strict checks.
+    """
+    username = ((form_data.username or "").strip() or "demo@deped.gov.ph")[:120]
+    password = form_data.password or ""
+    user = db.query(User).filter(User.username == username).first()
+
+    if demo_auth_enabled():
+        if user is None:
+            tenant_id = demo_auth_tenant_id()
+            if tenant_id is None:
+                seeded = db.query(User).order_by(User.id).first()
+                tenant_id = seeded.tenant_id if seeded else "default-tenant"
+            user = User(
+                username=username,
+                hashed_password=hash_password(password or "demo"),
+                role="admin",
+                tenant_id=tenant_id,
+                is_active=True,
+            )
+            db.add(user)
+            db.commit()
+            db.refresh(user)
+        elif not user.is_active:
+            user.is_active = True
+            db.commit()
+            db.refresh(user)
+    else:
+        if not user or not verify_password(password, user.hashed_password):
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Incorrect username or password",
+                headers={"WWW-Authenticate": "Bearer"},
+            )
+        if not user.is_active:
+            raise HTTPException(status_code=400, detail="Account is disabled")
 
     token = create_access_token(
         data={"sub": user.username, "role": user.role, "tenant_id": user.tenant_id}

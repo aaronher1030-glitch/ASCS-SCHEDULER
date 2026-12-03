@@ -37,6 +37,12 @@ def create_test_tables():
     Base.metadata.drop_all(bind=test_engine)
 
 
+@pytest.fixture(autouse=True)
+def strict_auth_by_default(monkeypatch):
+    """Run the suite with real password checks; demo mode is tested explicitly."""
+    monkeypatch.setenv("DEMO_AUTH", "false")
+
+
 @pytest.fixture()
 def db_session():
     """Provide a transactional test DB session that rolls back after each test."""

@@ -23,6 +23,30 @@ def registration_enabled() -> bool:
     return os.getenv("ENVIRONMENT", "development") != "production"
 
 
+def demo_auth_enabled() -> bool:
+    """Demo mode: accept any username/password at the login endpoint.
+
+    On by default because SCAS is deployed as a public demo. Set
+    DEMO_AUTH=false (or 0/no/off) to restore real password checks.
+    """
+    value = os.getenv("DEMO_AUTH")
+    if value is None:
+        return True
+    return value.strip().lower() not in {"false", "0", "no", "off"}
+
+
+def demo_auth_tenant_id() -> str | None:
+    """Optional tenant assigned to auto-created demo accounts.
+
+    When unset, the tenant of the first existing user is reused so demo
+    logins see the same seeded data as the bootstrapped administrator.
+    """
+    value = os.getenv("DEMO_AUTH_TENANT_ID")
+    if value and value.strip():
+        return value.strip()
+    return None
+
+
 def validate_production_config() -> None:
     if os.getenv("ENVIRONMENT", "development") != "production":
         return
