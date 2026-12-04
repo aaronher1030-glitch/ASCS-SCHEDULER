@@ -38,7 +38,7 @@ ALLOWED_ORIGINS = [
     origin.strip()
     for origin in os.getenv(
         "CORS_ORIGINS",
-        "*",
+        "https://aquinianschedule.pages.dev,http://localhost:6767,http://localhost:3000,http://localhost:8501",
     ).split(",")
     if origin.strip()
 ]
