@@ -76,7 +76,7 @@ def verify_build_output(
 
 class BuildJobService:
     def __init__(self) -> None:
-        self._executor = ThreadPoolExecutor(max_workers=4)
+        self._executor = ThreadPoolExecutor(max_workers=1)
         self._futures: dict[str, Future] = {}
         self._lock = Lock()
 

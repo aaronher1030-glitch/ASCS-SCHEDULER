@@ -23,7 +23,8 @@ import time
 from collections import defaultdict
 from dataclasses import dataclass, field
 
-from ortools.sat.python import cp_model
+# OR-Tools is imported lazily inside the solver functions so importing this
+# module (and the FastAPI app) does not pull the heavy solver into memory.
 
 
 # ──────────────────────────────────────────────────────────────────────────────
@@ -208,6 +209,8 @@ def _solve(
     minimize_teacher_gaps: bool,
     max_time_in_seconds: int,
 ) -> SolveResult:
+    from ortools.sat.python import cp_model
+
     model = cp_model.CpModel()
 
     # ── Decision variables: assign[section][subject][day][period] ─────────────
@@ -435,7 +438,7 @@ def _solve(
     solver = cp_model.CpSolver()
     solver_seed = seed if seed is not None else random.randint(1, 999_999)
     solver.parameters.random_seed = solver_seed
-    solver.parameters.num_search_workers = min(os.cpu_count() or 4, 8)
+    solver.parameters.num_search_workers = 1
     solver.parameters.randomize_search = True
     solver.parameters.max_time_in_seconds = max(1, int(max_time_in_seconds))
 
@@ -533,6 +536,8 @@ def _extract_iis_descriptions(
     Note: OR-Tools CP-SAT SufficientAssumptionsForInfeasibility() returns
     the indices of the assumption literals that form the IIS.
     """
+    from ortools.sat.python import cp_model
+
     descriptions: list[str] = []
     day_names = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"]
 
@@ -580,6 +585,7 @@ def _extract_iis_descriptions(
 
         iis_solver = cp_model.CpSolver()
         iis_solver.parameters.max_time_in_seconds = 10
+        iis_solver.parameters.num_search_workers = 1
         iis_status = iis_solver.Solve(iis_model)
 
         if iis_status == cp_model.INFEASIBLE:
