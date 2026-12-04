@@ -89,6 +89,7 @@ class ScheduledClass(BaseModel):
 class BuildArtifact(BaseModel):
     total_classes: int
     solve_seconds: float
+    peak_memory_mb: float | None = None
     status_label: str = "OPTIMAL"
     scheduled_classes: list[ScheduledClass]
     conflicts: list[BuildConflict] = Field(default_factory=list)

@@ -38,15 +38,23 @@ ALLOWED_ORIGINS = [
     origin.strip()
     for origin in os.getenv(
         "CORS_ORIGINS",
-        "http://localhost:6767,http://localhost:3000,http://localhost:8501",
+        "*",
     ).split(",")
     if origin.strip()
 ]
 
+# Auth uses Bearer tokens in headers (no cookies), so a wildcard origin is safe
+# and lets an arbitrarily-deployed frontend reach this API without per-origin config.
+if not ALLOWED_ORIGINS or "*" in ALLOWED_ORIGINS:
+    ALLOWED_ORIGINS = ["*"]
+    _ALLOW_CREDENTIALS = False
+else:
+    _ALLOW_CREDENTIALS = True
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=ALLOWED_ORIGINS,
-    allow_credentials=True,
+    allow_credentials=_ALLOW_CREDENTIALS,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -103,7 +111,7 @@ from pathlib import Path
 from fastapi.staticfiles import StaticFiles
 
 _static_env = os.getenv("SCAS_STATIC_DIR")
-_default_out = Path(__file__).resolve().parents[2].parent / "saas_frontend" / "out"
+_default_out = Path(__file__).resolve().parents[2] / "saas_frontend" / "out"
 _static_dir = Path(_static_env) if _static_env else _default_out
 if _static_dir.is_dir():
     app.mount("/", StaticFiles(directory=str(_static_dir), html=True), name="frontend")

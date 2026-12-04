@@ -2,8 +2,36 @@ from __future__ import annotations
 
 from concurrent.futures import Future, ThreadPoolExecutor
 from datetime import datetime, timezone
-from threading import Lock
+from threading import Event, Lock, Thread
 import time
+
+
+def _current_rss_mb() -> float:
+    """Best-effort current process RSS in megabytes (cross-platform)."""
+    # Linux /proc (available on Render)
+    try:
+        with open("/proc/self/statm") as f:
+            rss_pages = int(f.read().split()[1])
+        return rss_pages * 4096 / (1024 * 1024)
+    except Exception:
+        pass
+    # macOS / BSD resource (ru_maxrss is bytes)
+    try:
+        import resource
+
+        rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+        if rss > 10 ** 7:
+            return rss / (1024 * 1024)
+        return rss / 1024.0
+    except Exception:
+        pass
+    # Optional psutil fallback (not required)
+    try:
+        import psutil
+
+        return psutil.Process().memory_info().rss / (1024 * 1024)
+    except Exception:
+        return 0.0
 from uuid import uuid4
 
 from app.db.database import SessionLocal
@@ -182,6 +210,16 @@ class BuildJobService:
 
     def _run_job(self, job_id: str, payload: BuildJobCreateRequest) -> None:
         self._update_job(job_id, status=BuildStatus.running.value, progress=10)
+        peak_rss = {"value": _current_rss_mb()}
+        stop_event = Event()
+
+        def _sampler() -> None:
+            while not stop_event.is_set():
+                peak_rss["value"] = max(peak_rss["value"], _current_rss_mb())
+                stop_event.wait(0.5)
+
+        sampler_thread = Thread(target=_sampler, daemon=True)
+        sampler_thread.start()
         try:
             sections = [
                 SectionSpec(
@@ -370,6 +408,7 @@ class BuildJobService:
             artifact = BuildArtifact(
                 total_classes=len(result.schedule),
                 solve_seconds=result.elapsed,
+                peak_memory_mb=round(peak_rss["value"], 2),
                 status_label=result.status_label,
                 scheduled_classes=[
                     ScheduledClass(
@@ -388,6 +427,7 @@ class BuildJobService:
                     for sid, subject, req in result.unassigned
                 ],
                 metrics={
+                    "peak_memory_mb": round(peak_rss["value"], 2),
                     "completion_pct": completion,
                     "required_class_periods": required_periods,
                     "room_conflict_count": len(room_conflicts),
@@ -423,6 +463,9 @@ class BuildJobService:
                 error=str(exc),
                 progress=100,
             )
+        finally:
+            stop_event.set()
+            sampler_thread.join(timeout=2)
 
     # ──────────────────────────────────────────────────────────
     #  PERSISTENCE
